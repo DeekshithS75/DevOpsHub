@@ -1,4 +1,3 @@
-
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -79,31 +78,33 @@ export async function GET() {
       }
 
       repositories.push(
-        ...data.repositories.map((repo: {
-          id: number;
-          name: string;
-          full_name: string;
-          private: boolean;
-          html_url: string;
-          description: string | null;
-          default_branch: string;
-          owner: {
-            login: string;
-            avatar_url: string;
-          };
-        }) => ({
-          id: repo.id,
-          name: repo.name,
-          fullName: repo.full_name,
-          private: repo.private,
-          url: repo.html_url,
-          description: repo.description,
-          defaultBranch: repo.default_branch,
-          owner: {
-            login: repo.owner.login,
-            avatarUrl: repo.owner.avatar_url,
-          },
-        })),
+        ...data.repositories.map(
+          (repo: {
+            id: number;
+            name: string;
+            full_name: string;
+            private: boolean;
+            html_url: string;
+            description: string | null;
+            default_branch: string;
+            owner: {
+              login: string;
+              avatar_url: string;
+            };
+          }) => ({
+            id: repo.id,
+            name: repo.name,
+            fullName: repo.full_name,
+            private: repo.private,
+            url: repo.html_url,
+            description: repo.description,
+            defaultBranch: repo.default_branch,
+            owner: {
+              login: repo.owner.login,
+              avatarUrl: repo.owner.avatar_url,
+            },
+          }),
+        ),
       );
 
       if (data.repositories.length < 100) {
@@ -122,7 +123,9 @@ export async function GET() {
       totalRepositories: repositories.length,
       repositories,
     });
-  } catch {
+  } catch (error) {
+    console.error("GitHub repository fetch error:", error);
+
     return NextResponse.json(
       {
         success: false,
@@ -132,4 +135,3 @@ export async function GET() {
     );
   }
 }
-
