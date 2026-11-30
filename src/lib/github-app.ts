@@ -7,15 +7,30 @@ function encodeBase64Url(value: string | Buffer) {
   return Buffer.from(value).toString("base64url");
 }
 
-export async function createGitHubAppJwt() {
-  const appId = process.env.GITHUB_APP_ID;
-  const privateKeyPath = process.env.GITHUB_APP_PRIVATE_KEY_PATH;
+async function getPrivateKey() {
+  const privateKey = process.env.GITHUB_APP_PRIVATE_KEY;
 
-  if (!appId || !privateKeyPath) {
-    throw new Error("GitHub App credentials are missing");
+  if (privateKey) {
+    return privateKey.replace(/\\n/g, "\n");
   }
 
-  const privateKey = await readFile(privateKeyPath, "utf8");
+  const privateKeyPath = process.env.GITHUB_APP_PRIVATE_KEY_PATH;
+
+  if (privateKeyPath) {
+    return readFile(privateKeyPath, "utf8");
+  }
+
+  throw new Error("GitHub App private key is missing");
+}
+
+export async function createGitHubAppJwt() {
+  const appId = process.env.GITHUB_APP_ID;
+
+  if (!appId) {
+    throw new Error("GitHub App ID is missing");
+  }
+
+  const privateKey = await getPrivateKey();
 
   const now = Math.floor(Date.now() / 1000);
 
