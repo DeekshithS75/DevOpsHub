@@ -100,7 +100,9 @@ export async function GET(request: NextRequest) {
     response.cookies.delete("github_install_state");
 
     return response;
-  } catch {
+  } catch (error) {
+    console.error("GitHub installation callback error:", error);
+
     return fail("GitHub connection failed", 500);
   }
 }
