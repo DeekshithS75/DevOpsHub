@@ -15,14 +15,20 @@ export async function GET(request: NextRequest) {
 
   const setupAction = request.nextUrl.searchParams.get("setup_action");
 
-  const redirectUrl = new URL("/", request.url);
-
   const fail = (message: string, status: number) => {
     const response = NextResponse.json({ success: false, message }, { status });
 
     response.cookies.delete("github_install_state");
     return response;
   };
+
+  const appUrl = process.env.APP_URL;
+
+  if (!appUrl) {
+    return fail("Application URL is missing", 500);
+  }
+
+  const redirectUrl = new URL("/", appUrl);
 
   if (!userId) {
     return fail("Unauthorized", 401);
