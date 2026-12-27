@@ -7,13 +7,15 @@ type InviteRole = "DEVELOPER" | "VIEWER" | "ADMIN";
 
 interface InviteMemberFormProps {
   onInvite: (email: string, role: InviteRole) => Promise<void>;
+  allowedRoles: InviteRole[];
 }
 
 export default function InviteMemberForm({
   onInvite,
+  allowedRoles,
 }: InviteMemberFormProps) {
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<InviteRole>("DEVELOPER");
+  const [role, setRole] = useState<InviteRole>(allowedRoles[0] ?? "DEVELOPER");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -36,7 +38,7 @@ export default function InviteMemberForm({
       await onInvite(normalizedEmail, role);
       setSuccess(`Invitation sent to ${normalizedEmail}.`);
       setEmail("");
-      setRole("DEVELOPER");
+      setRole(allowedRoles[0] ?? "DEVELOPER");
     } catch (err) {
       setError(
         err instanceof Error
@@ -96,9 +98,11 @@ export default function InviteMemberForm({
             disabled={loading}
             className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-900 outline-none focus:border-blue-500 disabled:bg-gray-100"
           >
-            <option value="DEVELOPER">Developer</option>
-            <option value="VIEWER">Viewer</option>
-            <option value="ADMIN">Admin</option>
+            {allowedRoles.map((allowedRole) => (
+              <option key={allowedRole} value={allowedRole}>
+                {allowedRole.charAt(0) + allowedRole.slice(1).toLowerCase()}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -116,7 +120,7 @@ export default function InviteMemberForm({
 
         <button
           type="submit"
-          disabled={loading || !email.trim()}
+          disabled={loading || !email.trim() || allowedRoles.length === 0}
           className="rounded-lg bg-blue-600 px-6 py-3 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300"
         >
           {loading ? "Sending Invitation..." : "Send Invitation"}

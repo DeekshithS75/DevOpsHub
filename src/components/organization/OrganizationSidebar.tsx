@@ -2,7 +2,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import OrganizationSwitcher from "./OrganizationSwitcher";
 
 interface OrganizationSidebarProps {
@@ -13,6 +13,19 @@ export default function OrganizationSidebar({
   slug,
 }: OrganizationSidebarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/organizations/${encodeURIComponent(slug)}/members`, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return response.json() as Promise<{ currentUserRole?: string }>;
+      })
+      .then((data) => { if (data?.currentUserRole) setRole(data.currentUserRole); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [slug]);
 
   const navigation = [
     { name: "Overview", path: "" },
@@ -71,6 +84,7 @@ export default function OrganizationSidebar({
           <p className="mt-1 text-xs text-gray-500">
             Organization Workspace
           </p>
+          {role && <p className="mt-2 text-xs font-semibold text-blue-700">Your role: {role}</p>}
         </div>
 
         <OrganizationSwitcher currentSlug={slug} />
