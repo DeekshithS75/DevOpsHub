@@ -113,7 +113,8 @@ export async function POST(
       );
     }
 
-    const allowedRoles: readonly InvitationRole[] = INVITABLE_ROLES[membership.role];
+    const allowedRoles: readonly InvitationRole[] =
+      INVITABLE_ROLES[membership.role];
 
     if (!allowedRoles.includes(payload.role as InvitationRole)) {
       return NextResponse.json(
@@ -155,11 +156,11 @@ export async function POST(
     const tokenHash = createHash("sha256").update(token).digest("hex");
 
     const invitation = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
-        SELECT pg_advisory_xact_lock(
-          hashtextextended(${`${organization.id}:${email}`}, 0)
-        )
-      `;
+      await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended(${`${organization.id}:${email}`}, 0)
+    )
+  `;
 
       const now = new Date();
 

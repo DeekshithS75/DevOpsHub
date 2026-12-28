@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { syncAuthenticatedUser } from "@/lib/user-sync";
 
-export async function GET({ params }) {
+export async function GET(request, { params }) {
   try {
     const user = await syncAuthenticatedUser();
 
