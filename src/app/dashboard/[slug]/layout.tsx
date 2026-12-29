@@ -1,5 +1,7 @@
 
 import OrganizationSidebar from "@/components/organization/OrganizationSidebar";
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
 
 interface OrganizationLayoutProps {
   children: React.ReactNode;
@@ -11,6 +13,11 @@ export default async function OrganizationLayout({
   params,
 }: OrganizationLayoutProps) {
   const { slug } = await params;
+  const { userId } = await auth();
+
+  if (!userId) {
+    redirect(`/sign-in?redirect_url=${encodeURIComponent(`/dashboard/${slug}`)}`);
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-50">
