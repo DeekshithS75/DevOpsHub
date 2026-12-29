@@ -8,6 +8,7 @@ export async function GET(request: NextRequest) {
   const { userId } = await auth();
 
   const storedState = request.cookies.get("github_install_state")?.value;
+  const returnPath = request.cookies.get("github_install_return")?.value;
 
   const returnedState = request.nextUrl.searchParams.get("state");
 
@@ -15,27 +16,37 @@ export async function GET(request: NextRequest) {
 
   const setupAction = request.nextUrl.searchParams.get("setup_action");
 
-  const fail = (message: string, status: number) => {
-    const response = NextResponse.json({ success: false, message }, { status });
+  const redirectToIntegrations = (result: "connected" | "error", message?: string) => {
+    const safeReturnPath =
+      returnPath && /^\/dashboard\/[^/]+\/integrations\/?$/.test(returnPath)
+        ? returnPath
+        : "/dashboard";
+    const redirectUrl = new URL(safeReturnPath, request.nextUrl.origin);
+    redirectUrl.searchParams.set("github", result);
+    if (message) redirectUrl.searchParams.set("message", message);
 
+    const response = NextResponse.redirect(redirectUrl);
     response.cookies.delete("github_install_state");
+    response.cookies.delete("github_install_return");
     return response;
   };
 
-  const appUrl = process.env.APP_URL;
-
-  if (!appUrl) {
-    return fail("Application URL is missing", 500);
-  }
-
-  const redirectUrl = new URL("/", appUrl);
-
   if (!userId) {
-    return fail("Unauthorized", 401);
+    const signInUrl = new URL("/sign-in", request.nextUrl.origin);
+    signInUrl.searchParams.set("redirect_url", returnPath || "/dashboard");
+    const response = NextResponse.redirect(signInUrl);
+    response.cookies.delete("github_install_state");
+    response.cookies.delete("github_install_return");
+    return response;
   }
 
   if (!storedState || !returnedState || storedState !== returnedState) {
-    return fail("Invalid installation state", 403);
+    console.warn("GitHub installation state validation failed", {
+      hasStoredState: Boolean(storedState),
+      hasReturnedState: Boolean(returnedState),
+      statesMatch: Boolean(storedState && returnedState && storedState === returnedState),
+    });
+    return redirectToIntegrations("error", "invalid_state");
   }
 
   if (
@@ -43,7 +54,7 @@ export async function GET(request: NextRequest) {
     !/^\d+$/.test(installationId) ||
     !["install", "update"].includes(setupAction ?? "")
   ) {
-    return fail("Invalid installation details", 400);
+    return redirectToIntegrations("error", "invalid_installation");
   }
 
   try {
@@ -64,7 +75,7 @@ export async function GET(request: NextRequest) {
     const installation = await githubResponse.json();
 
     if (!githubResponse.ok) {
-      return fail("Unable to verify GitHub installation", 400);
+      return redirectToIntegrations("error", "verification_failed");
     }
 
     if (
@@ -72,13 +83,13 @@ export async function GET(request: NextRequest) {
       !installation.account?.login ||
       !installation.account?.type
     ) {
-      return fail("Invalid GitHub account details", 400);
+      return redirectToIntegrations("error", "invalid_account");
     }
 
     const user = await syncAuthenticatedUser();
 
     if (!user) {
-      return fail("Unable to identify DevOpsHub user", 401);
+      return redirectToIntegrations("error", "user_sync_failed");
     }
 
     await prisma.gitHubConnection.upsert({
@@ -100,15 +111,10 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    redirectUrl.searchParams.set("github", "connected");
-
-    const response = NextResponse.redirect(redirectUrl);
-    response.cookies.delete("github_install_state");
-
-    return response;
+    return redirectToIntegrations("connected");
   } catch (error) {
     console.error("GitHub installation callback error:", error);
 
-    return fail("GitHub connection failed", 500);
+    return redirectToIntegrations("error", "connection_failed");
   }
 }

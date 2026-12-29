@@ -5,6 +5,10 @@ import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
   const { userId } = await auth();
+  const requestedReturnPath = request.nextUrl.searchParams.get("returnTo") ?? "";
+  const returnPath = /^\/dashboard\/[^/]+\/integrations\/?$/.test(requestedReturnPath)
+    ? requestedReturnPath
+    : "/dashboard";
 
   if (!userId) {
     return NextResponse.json(
@@ -30,9 +34,19 @@ export async function GET(request: NextRequest) {
 
   installationUrl.searchParams.set("state", state);
 
-  const response = NextResponse.redirect(installationUrl);
+  const response = NextResponse.json({
+    success: true,
+    installationUrl: installationUrl.toString(),
+  });
 
   response.cookies.set("github_install_state", state, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 600,
+  });
+  response.cookies.set("github_install_return", returnPath, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
