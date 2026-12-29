@@ -4,8 +4,30 @@ import { prisma } from "@/lib/prisma";
 import { syncAuthenticatedUser } from "@/lib/user-sync";
 import { createGitHubAppJwt } from "@/lib/github-app";
 
+function getPublicOrigin(request: NextRequest) {
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+
+  if (forwardedHost) {
+    const protocol = forwardedProto === "http" ? "http" : "https";
+    return `${protocol}://${forwardedHost}`;
+  }
+
+  const configuredOrigin = process.env.APP_URL;
+  if (configuredOrigin) {
+    try {
+      return new URL(configuredOrigin).origin;
+    } catch {
+      console.error("APP_URL is invalid; using the request origin for GitHub callback redirect.");
+    }
+  }
+
+  return request.nextUrl.origin;
+}
+
 export async function GET(request: NextRequest) {
   const { userId } = await auth();
+  const publicOrigin = getPublicOrigin(request);
 
   const storedState = request.cookies.get("github_install_state")?.value;
   const returnPath = request.cookies.get("github_install_return")?.value;
@@ -21,7 +43,7 @@ export async function GET(request: NextRequest) {
       returnPath && /^\/dashboard\/[^/]+\/integrations\/?$/.test(returnPath)
         ? returnPath
         : "/dashboard";
-    const redirectUrl = new URL(safeReturnPath, request.nextUrl.origin);
+    const redirectUrl = new URL(safeReturnPath, publicOrigin);
     redirectUrl.searchParams.set("github", result);
     if (message) redirectUrl.searchParams.set("message", message);
 
@@ -32,7 +54,7 @@ export async function GET(request: NextRequest) {
   };
 
   if (!userId) {
-    const signInUrl = new URL("/sign-in", request.nextUrl.origin);
+    const signInUrl = new URL("/sign-in", publicOrigin);
     signInUrl.searchParams.set("redirect_url", returnPath || "/dashboard");
     const response = NextResponse.redirect(signInUrl);
     response.cookies.delete("github_install_state");
