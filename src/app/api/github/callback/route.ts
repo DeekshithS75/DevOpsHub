@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { syncAuthenticatedUser } from "@/lib/user-sync";
 import { createGitHubAppJwt } from "@/lib/github-app";
+import { verifyGitHubInstallState } from "@/lib/github-install-state";
 
 function getPublicOrigin(request: NextRequest) {
   const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
@@ -29,10 +30,9 @@ export async function GET(request: NextRequest) {
   const { userId } = await auth();
   const publicOrigin = getPublicOrigin(request);
 
-  const storedState = request.cookies.get("github_install_state")?.value;
-  const returnPath = request.cookies.get("github_install_return")?.value;
-
   const returnedState = request.nextUrl.searchParams.get("state");
+  const installState = returnedState ? verifyGitHubInstallState(returnedState) : null;
+  const returnPath = installState?.returnPath ?? "/dashboard";
 
   const installationId = request.nextUrl.searchParams.get("installation_id");
 
@@ -48,25 +48,20 @@ export async function GET(request: NextRequest) {
     if (message) redirectUrl.searchParams.set("message", message);
 
     const response = NextResponse.redirect(redirectUrl);
-    response.cookies.delete("github_install_state");
-    response.cookies.delete("github_install_return");
     return response;
   };
 
   if (!userId) {
     const signInUrl = new URL("/sign-in", publicOrigin);
-    signInUrl.searchParams.set("redirect_url", returnPath || "/dashboard");
-    const response = NextResponse.redirect(signInUrl);
-    response.cookies.delete("github_install_state");
-    response.cookies.delete("github_install_return");
-    return response;
+    signInUrl.searchParams.set("redirect_url", returnPath);
+    return NextResponse.redirect(signInUrl);
   }
 
-  if (!storedState || !returnedState || storedState !== returnedState) {
+  if (!installState || installState.userId !== userId) {
     console.warn("GitHub installation state validation failed", {
-      hasStoredState: Boolean(storedState),
       hasReturnedState: Boolean(returnedState),
-      statesMatch: Boolean(storedState && returnedState && storedState === returnedState),
+      stateIsValid: Boolean(installState),
+      userMatches: Boolean(installState && installState.userId === userId),
     });
     return redirectToIntegrations("error", "invalid_state");
   }

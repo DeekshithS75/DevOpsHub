@@ -1,7 +1,7 @@
 
 import { auth } from "@clerk/nextjs/server";
-import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { createGitHubInstallState } from "@/lib/github-install-state";
 
 export async function GET(request: NextRequest) {
   const { userId } = await auth();
@@ -26,7 +26,16 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const state = randomBytes(32).toString("hex");
+  let state: string;
+  try {
+    state = createGitHubInstallState(userId, returnPath);
+  } catch (error) {
+    console.error("GitHub installation state setup failed:", error);
+    return NextResponse.json(
+      { success: false, message: "Unable to start GitHub installation" },
+      { status: 500 },
+    );
+  }
 
   const installationUrl = new URL(
     `https://github.com/apps/${appSlug}/installations/new`,
@@ -37,21 +46,6 @@ export async function GET(request: NextRequest) {
   const response = NextResponse.json({
     success: true,
     installationUrl: installationUrl.toString(),
-  });
-
-  response.cookies.set("github_install_state", state, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 600,
-  });
-  response.cookies.set("github_install_return", returnPath, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 600,
   });
 
   return response;
