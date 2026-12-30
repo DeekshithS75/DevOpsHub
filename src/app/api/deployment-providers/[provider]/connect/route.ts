@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { DeploymentProvider } from "@/generated/prisma/client";
 import { syncAuthenticatedUser } from "@/lib/user-sync";
@@ -8,16 +7,13 @@ import { validateVercelToken } from "@/lib/deployments/vercel";
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: Promise<{ provider: string }> }
+  { params }: { params: Promise<{ provider: string }> },
 ) {
   try {
     const user = await syncAuthenticatedUser();
 
     if (!user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const { provider } = await params;
@@ -25,7 +21,7 @@ export async function POST(
     if (provider !== "vercel") {
       return NextResponse.json(
         { error: "Unsupported deployment provider" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -35,7 +31,7 @@ export async function POST(
     if (typeof token !== "string" || !token.trim()) {
       return NextResponse.json(
         { error: "Vercel access token is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -83,15 +79,55 @@ export async function POST(
       error instanceof Error ? error.message : "Something went wrong";
 
     if (message === "Invalid Vercel access token") {
-      return NextResponse.json(
-        { error: message },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: message }, { status: 401 });
     }
 
     return NextResponse.json(
       { error: "Failed to connect Vercel account" },
-      { status: 500 }
+      { status: 500 },
+    );
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ provider: string }> },
+) {
+  try {
+    const user = await syncAuthenticatedUser();
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { provider } = await params;
+
+    if (provider !== "vercel") {
+      return NextResponse.json(
+        { error: "Unsupported deployment provider" },
+        { status: 400 },
+      );
+    }
+
+    const connection = await prisma.deploymentProviderConnection.deleteMany({
+      where: {
+        userId: user.id,
+        provider: DeploymentProvider.VERCEL,
+      },
+    });
+
+    return NextResponse.json({
+      message: connection.count
+        ? "Vercel account disconnected successfully"
+        : "Vercel account was not connected",
+      disconnected: connection.count > 0,
+    });
+  } catch (error) {
+    console.error("Vercel disconnection error:", error);
+
+    return NextResponse.json(
+      { error: "Failed to disconnect Vercel account" },
+      { status: 500 },
     );
   }
 }
