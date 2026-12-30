@@ -198,6 +198,7 @@ model DeploymentConfiguration {
   startCommand    String?
   outputDirectory String?
   providerConfig  Json?
+  providerResourceId String?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
