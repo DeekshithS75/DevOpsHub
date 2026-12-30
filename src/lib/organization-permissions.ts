@@ -52,3 +52,18 @@ export function canRemoveMember(
   return false;
 }
 
+export function canViewProjects(role: OrganizationRole) {
+  return ORGANIZATION_ROLES.includes(role);
+}
+
+export function canCreateProject(role: OrganizationRole) {
+  return role === "OWNER" || role === "ADMIN" || role === "DEVELOPER";
+}
+
+export function canUpdateProject(role: OrganizationRole) {
+  return role === "OWNER" || role === "ADMIN" || role === "DEVELOPER";
+}
+
+export function canDeleteProject(role: OrganizationRole) {
+  return role === "OWNER" || role === "ADMIN";
+}
