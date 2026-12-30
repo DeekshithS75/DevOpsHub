@@ -22,19 +22,21 @@ enum JoinRequestStatus {
 }
 
 model User {
-  id               String                    @id @default(uuid())
-  clerkUserId      String                    @unique
-  email            String                    @unique
-  name             String?
-  memberships      OrganizationMember[]
-  joinRequests     OrganizationJoinRequest[] @relation("JoinRequestUser")
-  reviewedRequests OrganizationJoinRequest[] @relation("JoinRequestReviewer")
-  invitationsSent  OrganizationInvitation[]  @relation("OrganizationInvitationInviter")
-  createdAt        DateTime                  @default(now())
-  updatedAt        DateTime                  @updatedAt
-  githubConnection GitHubConnection?
+  id                            String                         @id @default(uuid())
+  clerkUserId                   String                         @unique
+  email                         String                         @unique
+  name                          String?
+  memberships                   OrganizationMember[]
+  joinRequests                  OrganizationJoinRequest[]      @relation("JoinRequestUser")
+  reviewedRequests              OrganizationJoinRequest[]      @relation("JoinRequestReviewer")
+  invitationsSent               OrganizationInvitation[]       @relation("OrganizationInvitationInviter")
+  createdAt                     DateTime                       @default(now())
+  updatedAt                     DateTime                       @updatedAt
+  githubConnection              GitHubConnection?
+  projects                      Project[]                      @relation("ProjectCreator")
+  deploymentProviderConnections DeploymentProviderConnection[]
+  deploymentsTriggered          Deployment[]                   @relation("DeploymentTrigger")
 }
-
 
 model GitHubConnection {
   id             String   @id @default(uuid())
@@ -52,7 +54,6 @@ model GitHubConnection {
   @@index([accountId])
 }
 
-
 model Organization {
   id             String                    @id @default(uuid())
   name           String
@@ -63,6 +64,7 @@ model Organization {
   invitations    OrganizationInvitation[]
   createdAt      DateTime                  @default(now())
   updatedAt      DateTime                  @updatedAt
+  projects       Project[]
 }
 
 model OrganizationMember {
@@ -122,4 +124,124 @@ model OrganizationInvitation {
   @@index([organizationId, status])
   @@index([organizationId, email, status])
   @@index([email, status])
+}
+
+enum DeploymentProvider {
+  VERCEL
+  RENDER
+}
+
+enum DeploymentStatus {
+  QUEUED
+  BUILDING
+  READY
+  FAILED
+  CANCELED
+}
+
+enum EnvironmentType {
+  PRODUCTION
+  PREVIEW
+  DEVELOPMENT
+}
+
+model Project {
+  id                 String   @id @default(uuid())
+  name               String
+  description        String?
+  organizationId     String?
+  createdById        String
+  repositoryId       BigInt?
+  repositoryFullName String?
+  repositoryUrl      String?
+  defaultBranch      String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization         Organization?             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy            User                      @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  deploymentConfigs    DeploymentConfiguration[]
+  environmentVariables EnvironmentVariable[]
+  deployments          Deployment[]
+
+  @@index([organizationId])
+  @@index([createdById])
+  @@index([repositoryId])
+}
+
+model DeploymentProviderConnection {
+  id                   String             @id @default(uuid())
+  userId               String
+  provider             DeploymentProvider
+  encryptedCredentials String
+  providerAccountId    String?
+  providerAccountName  String?
+  workspaceId          String?
+  connectedAt          DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+model DeploymentConfiguration {
+  id              String             @id @default(uuid())
+  projectId       String
+  provider        DeploymentProvider
+  branch          String?
+  rootDirectory   String?
+  framework       String?
+  installCommand  String?
+  buildCommand    String?
+  startCommand    String?
+  outputDirectory String?
+  providerConfig  Json?
+  providerResourceId String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, provider])
+  @@index([projectId])
+}
+
+model EnvironmentVariable {
+  id             String             @id @default(uuid())
+  projectId      String
+  provider       DeploymentProvider
+  key            String
+  encryptedValue String
+  environment    EnvironmentType    @default(PRODUCTION)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, provider, key, environment])
+  @@index([projectId, provider])
+}
+
+model Deployment {
+  id                   String             @id @default(uuid())
+  projectId            String
+  triggeredById        String?
+  provider             DeploymentProvider
+  providerDeploymentId String?
+  status               DeploymentStatus   @default(QUEUED)
+  branch               String
+  commitSha            String?
+  deploymentUrl        String?
+  errorMessage         String?
+  providerMetadata     Json?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy User?   @relation("DeploymentTrigger", fields: [triggeredById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([providerDeploymentId])
 }
