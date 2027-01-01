@@ -1,133 +1,195 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { DeploymentProvider } from "@/generated/prisma/client";
-import { syncAuthenticatedUser } from "@/lib/user-sync";
 import { prisma } from "@/lib/prisma";
+import { syncAuthenticatedUser } from "@/lib/user-sync";
 import { encryptSecret } from "@/lib/encryption";
 import { validateVercelToken } from "@/lib/deployments/vercel";
+import {
+  validateRenderToken,
+  getRenderWorkspaces,
+} from "@/lib/deployments/render";
+import {
+  parseProvider,
+  isTrustedOrigin,
+  providerErrorResponse,
+} from "@/lib/deployments/provider-response";
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ provider: string }> },
-) {
+export const runtime = "nodejs";
+
+type RouteContext = {
+  params: Promise<{ provider: string }>;
+};
+
+export async function POST(request: Request, { params }: RouteContext) {
+  if (!isTrustedOrigin(request)) {
+    return NextResponse.json(
+      { success: false, message: "Forbidden origin" },
+      { status: 403 },
+    );
+  }
+
   try {
     const user = await syncAuthenticatedUser();
 
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 },
+      );
     }
 
-    const { provider } = await params;
+    const { provider: providerName } = await params;
+    const provider = parseProvider(providerName);
 
-    if (provider !== "vercel") {
+    if (!provider) {
       return NextResponse.json(
-        { error: "Unsupported deployment provider" },
+        {
+          success: false,
+          message: "Unsupported deployment provider",
+        },
         { status: 400 },
       );
     }
 
-    const body = await request.json();
-    const token = body.token;
+    let body: unknown;
 
-    if (typeof token !== "string" || !token.trim()) {
+    try {
+      body = await request.json();
+    } catch {
       return NextResponse.json(
-        { error: "Vercel access token is required" },
+        { success: false, message: "Invalid JSON" },
         { status: 400 },
       );
     }
 
-    const account = await validateVercelToken(token.trim());
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("token" in body) ||
+      typeof body.token !== "string" ||
+      !body.token.trim() ||
+      body.token.length > 4096
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Provider token is required",
+        },
+        { status: 400 },
+      );
+    }
 
-    const encryptedCredentials = encryptSecret(token.trim());
+    const token = body.token.trim();
+
+    let accountId: string;
+    let accountName: string;
+
+    let workspaces: Awaited<ReturnType<typeof getRenderWorkspaces>> = [];
+
+    if (provider === DeploymentProvider.VERCEL) {
+      const account = await validateVercelToken(token);
+
+      accountId = account.id;
+      accountName = account.username;
+    } else {
+      const account = await validateRenderToken(token);
+
+      accountId = account.id;
+      accountName = account.name;
+
+      workspaces = await getRenderWorkspaces(token);
+    }
+
+    const encryptedCredentials = encryptSecret(token);
 
     const connection = await prisma.deploymentProviderConnection.upsert({
       where: {
         userId_provider: {
           userId: user.id,
-          provider: DeploymentProvider.VERCEL,
+          provider,
         },
       },
       create: {
         userId: user.id,
-        provider: DeploymentProvider.VERCEL,
+        provider,
         encryptedCredentials,
-        providerAccountId: account.id,
-        providerAccountName: account.username,
+        providerAccountId: accountId,
+        providerAccountName: accountName,
       },
       update: {
         encryptedCredentials,
-        providerAccountId: account.id,
-        providerAccountName: account.username,
-        connectedAt: new Date(),
+        providerAccountId: accountId,
+        providerAccountName: accountName,
+        workspaceId: null,
       },
       select: {
         id: true,
         provider: true,
         providerAccountId: true,
         providerAccountName: true,
+        workspaceId: true,
         connectedAt: true,
+        updatedAt: true,
       },
     });
 
     return NextResponse.json({
-      message: "Vercel account connected successfully",
+      success: true,
+      message: `${providerName} account connected successfully`,
       connection,
+      ...(provider === DeploymentProvider.RENDER ? { workspaces } : {}),
     });
   } catch (error) {
-    console.error("Vercel connection error:", error);
-
-    const message =
-      error instanceof Error ? error.message : "Something went wrong";
-
-    if (message === "Invalid Vercel access token") {
-      return NextResponse.json({ error: message }, { status: 401 });
-    }
-
-    return NextResponse.json(
-      { error: "Failed to connect Vercel account" },
-      { status: 500 },
-    );
+    return providerErrorResponse(error);
   }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ provider: string }> },
-) {
+export async function DELETE(request: Request, { params }: RouteContext) {
+  if (!isTrustedOrigin(request)) {
+    return NextResponse.json(
+      { success: false, message: "Forbidden origin" },
+      { status: 403 },
+    );
+  }
+
   try {
     const user = await syncAuthenticatedUser();
 
     if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 },
+      );
     }
 
-    const { provider } = await params;
+    const { provider: providerName } = await params;
+    const provider = parseProvider(providerName);
 
-    if (provider !== "vercel") {
+    if (!provider) {
       return NextResponse.json(
-        { error: "Unsupported deployment provider" },
+        {
+          success: false,
+          message: "Unsupported deployment provider",
+        },
         { status: 400 },
       );
     }
 
-    const connection = await prisma.deploymentProviderConnection.deleteMany({
+    const result = await prisma.deploymentProviderConnection.deleteMany({
       where: {
         userId: user.id,
-        provider: DeploymentProvider.VERCEL,
+        provider,
       },
     });
 
     return NextResponse.json({
-      message: connection.count
-        ? "Vercel account disconnected successfully"
-        : "Vercel account was not connected",
-      disconnected: connection.count > 0,
+      success: true,
+      disconnected: result.count > 0,
+      message: result.count
+        ? `${providerName} disconnected successfully`
+        : `${providerName} was not connected`,
     });
   } catch (error) {
-    console.error("Vercel disconnection error:", error);
-
-    return NextResponse.json(
-      { error: "Failed to disconnect Vercel account" },
-      { status: 500 },
-    );
+    return providerErrorResponse(error);
   }
 }
