@@ -6,6 +6,10 @@ import { createGitHubAppJwt } from "@/lib/github-app";
 import { verifyGitHubInstallState } from "@/lib/github-install-state";
 
 function getPublicOrigin(request: NextRequest) {
+  if (process.env.NODE_ENV !== "production") {
+    return request.nextUrl.origin;
+  }
+
   const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
 
