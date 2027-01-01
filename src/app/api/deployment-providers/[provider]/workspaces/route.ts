@@ -9,8 +9,6 @@ import {
   providerErrorResponse,
 } from "@/lib/deployments/provider-response";
 
-export const runtime = "nodejs";
-
 type RouteContext = {
   params: Promise<{ provider: string }>;
 };
