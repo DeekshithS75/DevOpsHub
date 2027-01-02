@@ -1,3 +1,7 @@
+import {
+  fetchAccessibleGitHubRepositories,
+  GitHubRepositoryError,
+} from "@/lib/github-repositories";
 import { prisma } from "@/lib/prisma";
 import type { Project } from "@/generated/prisma/client";
 import {
@@ -10,6 +14,7 @@ import {
 import type {
   CreateProjectInput,
   UpdateProjectInput,
+  AssociateRepositoryInput,
 } from "@/lib/validations/project";
 
 export type SerializedProject = Omit<Project, "repositoryId"> & {
@@ -190,4 +195,57 @@ export async function deleteProject(userId: string, projectId: string) {
   await prisma.project.delete({
     where: { id: projectId },
   });
+}
+
+export async function associateRepository(
+  userId: string,
+  projectId: string,
+  input: AssociateRepositoryInput,
+) {
+  await requireProjectAccess(userId, projectId, canUpdateProject);
+
+  let repositories;
+  try {
+    const result = await fetchAccessibleGitHubRepositories(userId);
+    repositories = result.repositories;
+  } catch (error) {
+    if (error instanceof GitHubRepositoryError) {
+      throw new ProjectServiceError(error.message, error.statusCode);
+    }
+    throw error;
+  }
+
+  const targetRepositoryId = BigInt(input.repositoryId);
+  const matchedRepository = repositories.find(
+    (repo) => BigInt(repo.id) === targetRepositoryId,
+  );
+
+  if (!matchedRepository) {
+    throw new ProjectServiceError(
+      "You do not have access to this GitHub repository",
+      403,
+    );
+  }
+
+  if (
+    matchedRepository.fullName.toLowerCase() !==
+    input.repositoryFullName.toLowerCase()
+  ) {
+    throw new ProjectServiceError(
+      "Repository ID and full name do not match",
+      400,
+    );
+  }
+
+  const updatedProject = await prisma.project.update({
+    where: { id: projectId },
+    data: {
+      repositoryId: BigInt(matchedRepository.id),
+      repositoryFullName: matchedRepository.fullName,
+      repositoryUrl: matchedRepository.url,
+      defaultBranch: input.branch ?? matchedRepository.defaultBranch,
+    },
+  });
+
+  return serializeProject(updatedProject);
 }
